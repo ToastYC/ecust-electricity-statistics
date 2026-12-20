@@ -16,7 +16,7 @@ class ItemType(TypedDict):
     kWh: float
 
 
-# DEBUG：开启调试模式，将 pushplus/Telegram 消息输出至 stdout
+# DEBUG：开启调试模式，日志中隐藏通知正文
 DEBUG = os.environ.get("DEBUG", os.environ.get("debug", "")).strip()
 URL = os.environ.get("URL", "").strip()
 PUSH_PLUS_TOKEN = os.environ.get("PUSH_PLUS_TOKEN", "").strip()
@@ -140,7 +140,7 @@ def pushplus(text: str | None) -> None:
 
     with suppress():
         if DEBUG:
-            print(text)
+            logging.info("notification generated (content hidden)")
         else:
             sendMsgToWechat(
                 PUSH_PLUS_TOKEN, f"{get_date()}华理电费统计", text, "markdown"
@@ -167,7 +167,7 @@ def telegram(text: str | None) -> None:
 
         with suppress(ValueError):
             if DEBUG:
-                print(text)
+                logging.info("notification generated (content hidden)")
 
             response = requests.post(
                 f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
@@ -180,12 +180,10 @@ def telegram(text: str | None) -> None:
             )
             if response.status_code == 200:
                 logging.info("telegram executed successfully")
-                logging.debug(response.text)
             else:
                 logging.error(
                     f"telegram failed with status code {response.status_code}"
                 )
-                logging.error(response.text)
 
 
 # main
@@ -202,15 +200,28 @@ header = {
     "Upgrade-Insecure-Requests": "1",
     "User-Agent": "Mozilla/5.0 (Linux; U; Android 4.1.2; zh-cn; Chitanda/Akari) AppleWebKit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30 MicroMessenger/6.0.0.58_r884092.501 NetType/WIFI",
 }
-response = requests.get(URL, headers=header)
-
+# Public workflow logs must never include the query URL or response body.
 try:
-    remain = float(re.findall((r"(-?\d+(\.\d+)?)度"), response.text)[0][0])
-    logging.info(f"剩余电量：{remain}")
-except Exception as e:
-    logging.exception(e)
-    logging.error("剩余电量获取失败，response: " + response.text)
-    exit(1)
+    response = requests.get(URL, headers=header, timeout=30)
+    response.raise_for_status()
+    match = re.search(r"(-?\d+(?:\.\d+)?)度", response.text)
+except requests.Timeout:
+    logging.error("电量查询超时，请稍后重试")
+    raise SystemExit(1) from None
+except requests.HTTPError as exc:
+    logging.error("电量查询失败，HTTP %s", exc.response.status_code)
+    raise SystemExit(1) from None
+except Exception:
+    # Even malformed URLs can produce exceptions containing private details.
+    logging.error("电量查询失败，请检查 URL 配置和网络连接")
+    raise SystemExit(1) from None
+
+if not match:
+    logging.error("未找到剩余电量，请检查查询链接是否有效或页面格式是否变化")
+    raise SystemExit(1)
+
+remain = float(match.group(1))
+logging.info("剩余电量获取成功")
 
 originstring = "[]"
 
