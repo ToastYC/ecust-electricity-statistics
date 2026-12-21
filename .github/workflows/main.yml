@@ -1,39 +1,47 @@
 name: AutoRecord
 on:
   workflow_dispatch:
+    inputs:
+      test_wechat:
+        description: 仅测试微信通知
+        required: false
+        type: boolean
+        default: false
   schedule:
-    - cron: "30 00 * * *"
+    - cron: '30 0,12 * * *'
 permissions:
   contents: write
+concurrency:
+  group: dorm-power
+  cancel-in-progress: false
 jobs:
-  build:
+  record:
+    if: github.event.repository.private && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v3
-      - name: Setup
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v4
         with:
-          python-version: "3.12"
-      - name: Install
-        run: pip install -r requirements.txt
-      - name: Run
+          ref: main
+      - name: Collect and notify
+        id: power
+        continue-on-error: true
         env:
           URL: ${{ secrets.URL }}
           PUSH_PLUS_TOKEN: ${{ secrets.PUSH_PLUS_TOKEN }}
-          GITHUB_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_USER_IDS: ${{ secrets.TELEGRAM_USER_IDS }}
+          TEST_WECHAT: ${{ inputs.test_wechat }}
+        run: python3 power.py
+      - name: Save readings and alert state
+        if: inputs.test_wechat != true
         run: |
-          python main.py
-      - name: git config
-        run: |-
-          git config --global user.name "Github Actions"
-          git config --global user.email "actions@gmail.com"
-      - name: Push
-        run: |-
-          git diff
-          git add -A
-          git status
-          git commit -m "update by github actions"
-          git push
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for f in data.js power-state.json README.md power.svg README.original.md; do
+            if test -f "$f"; then git add -- "$f"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "Update private electricity dashboard"
+            git push origin HEAD:main
+          fi
+      - if: steps.power.outcome == 'failure'
+        run: exit 1
