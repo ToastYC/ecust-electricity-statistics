@@ -47,18 +47,6 @@ def estimate(rows):
     days = max(0,rows[-1]["kWh"])/avg if len(vals)>=3 and avg else None
     return avg,days
 
-def rule(value,days,now):
-    day = str(now.date())
-    if value < 5:
-        return "请尽快充值",now.isoformat()
-    if value < 15:
-        return "电量紧急",day+("-am" if now.hour<12 else "-pm")
-    if value < 30 or (days is not None and days<3):
-        return "电量偏低",day
-    if value < 50:
-        return "留意电量","once"
-    return "电量充足",""
-
 def chart(rows):
     r = rows[-14:]
     values = [x["kWh"] for x in r]
@@ -163,21 +151,17 @@ def run(now):
         rows.append({"time":today,"kWh":value})
         history.write_text("data="+json.dumps(rows,indent=2)+"\n")
         avg,days=estimate(rows)
-        status,key=rule(value,days,now)
-        if not key:
-            state.pop("last",None)
-        elif value < 5 or state.get("last")!=[status,key]:
+        state.pop("last",None)
+        pending.pop("low",None)
+        status="电量偏低" if value < 50 else "电量充足"
+        if value < 50:
             pending["low"]=f"{status}，剩余 {value:.1f} 度。"
             if days is not None:
                 pending["low"]+=f"近七天有效日均 {avg:.1f} 度，预计可用 {days:.1f} 天。"
-        if "low" in pending and (not key or (value >= 5 and state.get("last")==[status,key])):
-            pending.pop("low")
     state["wechat"]="已配置" if token else "未配置"
     events={k:v for k,v in pending.items() if ok or k=="failure"}
     if token and events:
         if push("宿舍电量提醒","\n".join(events.values())):
-            if "low" in events:
-                state["last"]=[status,key]
             if "failure" in events:
                 state["reported"]=True
             for k in events:
