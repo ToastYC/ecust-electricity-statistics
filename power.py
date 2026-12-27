@@ -104,7 +104,7 @@ def dashboard(rows,state,status):
 
 预计可用 **{remaining}**
 
-![近期电量和用电变化](power.svg)
+![近期电量和用电变化](power.svg?v={state['updated'].replace(' ', '-').replace(':','')})
 
 | 周期 | 已记录净耗电 | 日均 |
 |---|---:|---:|
