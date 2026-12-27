@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   record:
-    if: github.ref == 'refs/heads/main' && (github.event.repository.private || vars.PUBLIC_DASHBOARD == 'true')
+    if: github.ref == 'refs/heads/main' && (github.event.repository.private || github.repository_id == '1504307255' || vars.PUBLIC_DASHBOARD == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

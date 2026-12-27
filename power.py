@@ -98,11 +98,11 @@ def dashboard(rows,state,status):
         remaining=f"约 {days:.1f} 天"
         if days<3650:
             remaining+=f"（约至 {date.fromisoformat(day)+timedelta(days=days)}）"
-    md=f"""# 宿舍电量 · {rows[-1]['kWh']:.1f} 度
+    md=f"""## 剩余电量 · {rows[-1]['kWh']:.1f} 度
 
 **{status}**　｜　{state['updated']} 北京时间
 
-预计可用 **{remaining}** · 微信{state['wechat']}
+预计可用 **{remaining}**
 
 ![近期电量和用电变化](power.svg)
 
@@ -113,12 +113,13 @@ def dashboard(rows,state,status):
     for name,n in [("近 7 天",7),("近 30 天",30),("本月",int(day[-2:]))]:
         vals=[v for d,v in pairs if (date.fromisoformat(day)-date.fromisoformat(d)).days<n and v>=0]
         md+=f"| {name} | {sum(vals):.1f} 度 | {sum(vals)/len(vals):.1f} 度 |\n" if vals else f"| {name} | — | — |\n"
-    md+="\n按每天最后一次读数计算，跳过缺日和余额上升的区间。预测仅供参考。\n\n### 近期读数\n\n日期 | 剩余（度）\n---|---:\n"
+    md+="\n按每天最后一次读数计算，跳过缺日和余额上升的区间。预测仅供参考。\n\n<details>\n<summary>展开每日读数与充值记录</summary>\n\n\n日期 | 剩余（度）\n---|---:\n"
     md+="".join(f"{r['time']} | {r['kWh']:.1f}\n" for r in rows[-14:][::-1])
     md+="\n### 疑似充值（净增量）\n\n"
     md+="".join(f"- {t}　+{v:.1f} 度\n" for t,v in state.get("charges",[])[-10:][::-1]) or "暂无记录\n"
     guide = path.read_text(encoding="utf8").split("<!-- dashboard -->")[0].rstrip()
     md = guide + "\n\n<!-- dashboard -->\n\n" + md
+    md += "\n</details>\n\n---\n\n[图解部署](DEPLOY.md) · 基于 [lxl66566 的原项目](https://github.com/lxl66566/ecust-electricity-statistics) 改编。\n"
     chart(rows)
     path.write_text(md,encoding="utf8")
 
