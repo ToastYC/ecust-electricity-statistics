@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   record:
-    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event.repository.private || vars.PUBLIC_DASHBOARD == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -36,11 +36,11 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for f in data.js power-state.json README.md power.svg README.original.md; do
+          for f in data.js power-state.json README.md power.svg ; do
             if test -f "$f"; then git add -- "$f"; fi
           done
           if ! git diff --cached --quiet; then
-            git commit -m "Update private electricity dashboard"
+            git commit -m "Update electricity dashboard"
             git push origin HEAD:main
           fi
       - if: steps.power.outcome == 'failure'

@@ -1,4 +1,4 @@
-"""Private ECUST dashboard. Standard library only."""
+"""ECUST dashboard. Standard library only."""
 import json
 import os
 import re
@@ -50,42 +50,47 @@ def estimate(rows):
 def chart(rows):
     r = rows[-14:]
     values = [x["kWh"] for x in r]
-    lo,hi = min(values),max(values)
-    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="720" height="462" viewBox="0 0 720 462"><rect width="720" height="462" rx="26" fill="#102941"/><g font-family="sans-serif" fill="#e0f2ff" font-size="24">']
-    def label(x,y,t):
-        out.append(f'<text x="{x}" y="{y}">{t}</text>')
-    label(32,46,"剩余电量  /  度")
-    label(470,46,f'{values[-1]:.1f} kWh')
-    def pos(i):
-        return 110+i*548/max(1,len(r)-1)
-    for i in range(3):
-        y=86+63*i
-        label(16,y+8,f"{hi-i*(hi-lo)/2:.1f}")
-        out.append(f'<path d="M100 {y}H680" stroke="#39526a"/>')
-    delta=dict(diff(r))
-    mx=max([1,*delta.values()])
-    label(32,282,"相邻日净耗电  /  度")
-    label(472,282,f"峰值 {mx:.1f}" if any(v>=1 for v in delta.values()) else "低于 1 或缺测")
-    for i,row in enumerate(r):
-        x=pos(i)
-        y=86+126*(hi-values[i])/(hi-lo) if hi>lo else 149
-        d=row["time"]
-        if i and d in delta:
-            out.append(f'<path d="M{px} {py}L{x} {y}" stroke="#55e7c0" stroke-width="5"/>')
-            if delta[d]>=0:
-                h=88*delta[d]/mx
-                out.append(f'<rect x="{x-13}" y="{396-h}" width="26" height="{h}" fill="#89bbff" rx="5"/>')
-        out.append(f'<circle cx="{x}" cy="{y}" r="6" fill="#55e7c0"/>')
-        px,py=x,y
-        if i in (0,len(r)-1) or (i%4==0 and len(r)-1-i>=2):
-            label(x-32,434,d[5:])
-    Path("power.svg").write_text("".join(out)+"</g></svg>",encoding="utf8")
+    lo, hi = min(values), max(values)
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520">',
+           '<title>近期剩余电量与相邻日净耗电，单位为度</title>',
+           '<rect width="960" height="520" rx="22" fill="#102941"/>',
+           '<g font-family="sans-serif" fill="#e0f2ff">']
+    def label(x, y, value, size=16, anchor="middle", color="#e0f2ff"):
+        out.append(f'<text x="{x}" y="{y}" font-size="{size}" text-anchor="{anchor}" fill="{color}">{value}</text>')
+
+    label(32, 42, "剩余电量（度）", 23, "start")
+    label(928, 42, f"最新 {values[-1]:.1f}", 21, "end", "#55e7c0")
+    label(32, 302, "相邻日净耗电（度）", 23, "start")
+    delta = dict(diff(rows[-15:]))
+    peak = max((v for v in delta.values() if v >= 0), default=None)
+    label(928, 302, f"峰值 {peak:.1f}" if peak is not None else "等待连续读数", 20, "end", "#89bbff")
+    for y in (96, 166, 236, 356, 406, 456):
+        out.append(f'<path d="M30 {y}H930" stroke="#39526a"/>')
+    points = []
+    for i, row in enumerate(r):
+        x = 480 if len(r) == 1 else round(60 + i * 840 / (len(r) - 1), 2)
+        y = round(96 + 140 * (hi - values[i]) / (hi - lo), 2) if hi > lo else 166
+        day = row["time"]
+        if i and day in delta:
+            px, py = points[-1]
+            out.append(f'<path d="M{px} {py}L{x} {y}" stroke="#55e7c0" stroke-width="3"/>')
+        points.append((x, y))
+        usage = delta.get(day)
+        if usage is not None and usage >= 0:
+            h = round(100 * usage / (peak or 1), 2)
+            out.append(f'<rect x="{x-15}" y="{456-h}" width="30" height="{h}" fill="#89bbff" rx="5"/>')
+            label(x, 446-h, f"{usage:.1f}", 16)
+        else:
+            label(x, 446, "—")
+        label(x, 490, day[5:], 15, color="#b5cbe0")
+    for (x, y), value in zip(points, values):
+        out.append(f'<circle cx="{x}" cy="{y}" r="5" fill="#55e7c0"/>')
+        out.append(f'<rect x="{x-30}" y="{y-34}" width="60" height="24" rx="5" fill="#102941"/>')
+        label(x, y-16, f"{value:.1f}", 15, color="#94ffe2")
+    Path("power.svg").write_text("".join(out)+"</g></svg>", encoding="utf8")
 
 def dashboard(rows,state,status):
     path=Path("README.md")
-    original=Path("README.original.md")
-    if path.exists() and not original.exists():
-        original.write_bytes(path.read_bytes())
     day=rows[-1]["time"]
     avg,days=estimate(rows)
     remaining="等待至少 3 个有效日差值"
@@ -112,8 +117,8 @@ def dashboard(rows,state,status):
     md+="".join(f"{r['time']} | {r['kWh']:.1f}\n" for r in rows[-14:][::-1])
     md+="\n### 疑似充值（净增量）\n\n"
     md+="".join(f"- {t}　+{v:.1f} 度\n" for t,v in state.get("charges",[])[-10:][::-1]) or "暂无记录\n"
-    if original.exists():
-        md+="\n[原项目说明](README.original.md)\n"
+    guide = path.read_text(encoding="utf8").split("<!-- dashboard -->")[0].rstrip()
+    md = guide + "\n\n<!-- dashboard -->\n\n" + md
     chart(rows)
     path.write_text(md,encoding="utf8")
 
@@ -122,9 +127,16 @@ def run(now):
     if os.getenv("TEST_WECHAT")=="true":
         return token and push("电量提醒测试","微信已连接。本次测试没有读取宿舍信息。")
     history=Path("data.js")
-    rows=json.loads(history.read_text(encoding="utf8").strip().removeprefix("data=").rstrip(";"))
+    rows=json.loads(history.read_text(encoding="utf8").strip().removeprefix("data=").rstrip(";")) if history.exists() else []
     file=Path("power-state.json")
     state=json.loads(file.read_text()) if file.exists() else {}
+    repo = os.getenv("GITHUB_REPOSITORY")
+    if repo and state.get("repository") != repo:
+        rows, state = [], {"repository": repo}
+        history.write_text("data=[]\n")
+        Path("power.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        readme = Path("README.md")
+        readme.write_text(readme.read_text(encoding="utf8").split("<!-- dashboard -->")[0].rstrip()+"\n", encoding="utf8")
     today=str(now.date())
     stamp=now.strftime("%Y-%m-%d %H:%M")
     pending=state.setdefault("pending",{})
